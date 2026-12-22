@@ -1495,7 +1495,374 @@ window.sendGolfShot = async function(data) {
         sending = false;
     }
 };
+// =====================================
+// WILLOWBROOK CONTROLLER V4
+// TWO-WAY SYNC + AUTOMATIC ADDRESS
+// =====================================
 
+let state = null;
+
+let pending = "";
+
+let waiting = false;
+
+let auto = true;
+
+let seen = 0;
+
+let ack = 0;
+
+const base = "sessions/" + sessionID;
+
+const button = el("swing");
+
+const oldSend = window.sendGolfShot;
+
+// =====================================
+// CHECK WHETHER IPAD IS READY
+// =====================================
+
+function ready() {
+
+    return paired &&
+        online &&
+        state?.ready &&
+        !pending &&
+        !waiting &&
+        !sending &&
+        !document.hidden &&
+        Date.now() - seen < 6500;
+}
+
+// =====================================
+// STOP CURRENT ADDRESS
+// =====================================
+
+function stopAim() {
+
+    if (active && !calibrating) {
+
+        cancelMovement();
+    }
+}
+
+// =====================================
+// UPDATE PHONE DISPLAY
+// =====================================
+
+function draw() {
+
+    el("club").textContent =
+        clubs[clubIndex].name;
+
+    el("aim").textContent =
+        aim.toFixed(1) + "°";
+
+    el("distance").textContent =
+
+        pending
+
+        ? "Syncing…"
+
+        : (clubIndex === 13
+            ? "Putt"
+            : state.carry + " yd")
+
+        + " · "
+
+        + state.shape
+
+        + " · "
+
+        + Math.round(state.power)
+
+        + "%";
+}
+
+// =====================================
+// RECEIVE LIVE IPAD INFORMATION
+// =====================================
+
+if (
+    sessionID &&
+    /^[a-f0-9-]{36}$/i.test(sessionID)
+) {
+
+    onValueAfterPair();
+}
+
+function onValueAfterPair() {
+
+    if (!paired) {
+
+        return setTimeout(
+            onValueAfterPair,
+            500
+        );
+    }
+
+    onValue(
+
+        ref(database, base + "/state"),
+
+        snapshot => {
+
+            const s = snapshot.val();
+
+            if (!s) return;
+
+            seen = Date.now();
+
+            // Confirm the last swing
+            // reached the iPad.
+
+            if (waiting && s.ack > ack) {
+
+                waiting = false;
+            }
+
+            // Wait for the iPad to confirm
+            // a club selection.
+
+            if (pending && pending !== s.pick) {
+
+                return;
+            }
+
+            pending = "";
+
+            if (
+                !s.ready ||
+                s.club !== clubIndex ||
+                s.aim !== aim ||
+                s.power !== state?.power ||
+                s.shape !== state?.shape
+            ) {
+
+                stopAim();
+            }
+
+            state = s;
+
+            clubIndex = s.club;
+
+            aim = s.aim;
+
+            draw();
+        },
+
+        error => {
+
+            state = null;
+
+            stopAim();
+
+            console.error(error);
+        }
+    );
+}
+
+// =====================================
+// SEND CLUB AND AIM CHANGES
+// =====================================
+
+function select(
+    delta,
+    turn,
+    reset = false
+) {
+
+    if (
+        !paired ||
+        !online ||
+        !state?.ready ||
+        waiting ||
+        sending ||
+        automaticCalibration
+    ) return;
+
+    stopAim();
+
+    clubIndex = Math.max(
+
+        0,
+
+        Math.min(
+            13,
+            clubIndex + delta
+        )
+    );
+
+    aim = reset
+
+        ? 0
+
+        : Math.max(
+            -90,
+            Math.min(
+                90,
+                aim + turn
+            )
+        );
+
+    const id =
+        pending = crypto.randomUUID();
+
+    draw();
+
+    set(
+
+        ref(database, base + "/pick"),
+
+        {
+
+            id: id,
+
+            club: clubIndex,
+
+            aim: aim
+        }
+
+    ).catch(error => {
+
+        if (pending !== id) return;
+
+        pending = "";
+
+        clubIndex = state.club;
+
+        aim = state.aim;
+
+        draw();
+
+        messageBox.textContent =
+            error.message;
+    });
+}
+
+// =====================================
+// REPLACE ORIGINAL CLUB BUTTONS
+// =====================================
+
+window.changeClub = direction => {
+
+    select(direction, 0);
+};
+
+window.adjustAim = direction => {
+
+    const step =
+        clubIndex === 13 ? 0.1 : 1;
+
+    select(0, direction * step);
+};
+
+window.resetAim = () => {
+
+    select(0, 0, true);
+};
+
+// =====================================
+// AUTO ADDRESS BUTTON
+// =====================================
+
+button.onclick = () => {
+
+    auto = !auto;
+
+    if (!auto) {
+
+        stopAim();
+
+        messageBox.textContent =
+            "Auto address paused";
+    }
+};
+
+// =====================================
+// CALIBRATION BUTTON
+// =====================================
+
+el("calibrate").onclick = () => {
+
+    stopAim();
+
+    startMovement(true);
+};
+
+// =====================================
+// CANCEL BUTTON
+// =====================================
+
+document.querySelector(
+    '[onclick="cancelMovement()"]'
+).onclick = () => {
+
+    automaticCalibration = false;
+
+    auto = false;
+
+    cancelMovement();
+};
+
+// =====================================
+// PREVENT DUPLICATE SHOTS
+// =====================================
+
+window.sendGolfShot = async data => {
+
+    if (!auto || !ready()) return;
+
+    waiting = true;
+
+    ack = state.ack;
+
+    await oldSend(data);
+
+    if (
+        messageBox.textContent.startsWith(
+            "Failed"
+        )
+    ) {
+
+        waiting = false;
+
+        auto = false;
+    }
+};
+
+// =====================================
+// AUTOMATIC ADDRESS ENGINE
+// =====================================
+
+setInterval(() => {
+
+    button.textContent = auto
+
+        ? "PAUSE AUTO ADDRESS"
+
+        : "RESUME AUTO ADDRESS";
+
+    if (!ready() || !auto) {
+
+        stopAim();
+
+        return;
+    }
+
+    if (
+        !active &&
+        !automaticCalibration &&
+        enabled &&
+        referenceSpeed > 0 &&
+        referenceAngle > 0 &&
+        performance.now() - lastSensorTime < 500
+    ) {
+
+        startMovement(false);
+    }
+
+}, 250);
 connect();
 
 </script>
