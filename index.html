@@ -249,7 +249,7 @@ Enable motion sensors to begin
 <div class="stat">
 
 <div class="label">
-TILT
+SWING ARC
 </div>
 
 <div class="value" id="angle">
@@ -294,7 +294,7 @@ ENABLE MOTION
 id="calibrate"
 onclick="startMovement(true)"
 disabled>
-Calibrate 0 / 5
+START CALIBRATION
 </button>
 
 <button class="primary"
@@ -530,31 +530,178 @@ async function enableMotion() {
     }
 }
 
+// =====================================
+// WILLOWBROOK SWING ENGINE V2
+// =====================================
+
+let swingAxis = null;
+
+let swingArc = 0;
+
+let lastMotionTime = 0;
+
+let stillStart = 0;
+
+let reverseFrames = 0;
+
+let movementFrames = 0;
+
+let movementSamples = [];
+
+let filteredRotation = [0, 0, 0];
+
+let automaticCalibration = false;
+
+const swingSettings = {
+
+    startSpeed: 12,
+
+    stillSpeed: 8,
+
+    minimumArc: 20,
+
+    maximumArc: 170,
+
+    minimumBackTime: 250,
+
+    maximumBackTime: 6000,
+
+    minimumDownTime: 100,
+
+    maximumDownTime: 4000,
+
+    maximumRotationSpeed: 300,
+
+    addressTime: 1200,
+
+    timeout: 20000
+
+};
+
+// Clear the old tilt calibration once.
+
+if (
+    localStorage.getItem("swingEngineVersion")
+    !== "2"
+) {
+
+    localStorage.removeItem("golfSpeed");
+
+    localStorage.removeItem("golfAngle");
+
+    localStorage.setItem(
+        "swingEngineVersion",
+        "2"
+    );
+
+    referenceSpeed = 0;
+
+    referenceAngle = 0;
+}
+
+// =====================================
+// VECTOR MATHEMATICS
+// =====================================
+
+function vectorLength(vector) {
+
+    return Math.sqrt(
+
+        vector[0] * vector[0] +
+
+        vector[1] * vector[1] +
+
+        vector[2] * vector[2]
+    );
+}
+
+function normaliseVector(vector) {
+
+    const length = vectorLength(vector);
+
+    if (length < 0.001) {
+
+        return [0, 0, 0];
+    }
+
+    return [
+
+        vector[0] / length,
+
+        vector[1] / length,
+
+        vector[2] / length
+    ];
+}
+
+function dotProduct(a, b) {
+
+    return a[0] * b[0] +
+
+           a[1] * b[1] +
+
+           a[2] * b[2];
+}
+
+// =====================================
+// SENSOR READING
+// =====================================
+
 function readMotion(event) {
 
-    const gravity =
-        event.accelerationIncludingGravity;
+    const rotation = event.rotationRate;
 
-    const rotation =
-        event.rotationRate;
+    if (!rotation) return;
 
-    if(!gravity || !rotation) return;
+    if (
+        rotation.alpha == null ||
+        rotation.beta == null ||
+        rotation.gamma == null
+    ) return;
 
-    if(gravity.y == null ||
-       gravity.z == null ||
-       rotation.beta == null) return;
+    const now = performance.now();
 
-    lastSensorTime = performance.now();
+    lastSensorTime = now;
 
-    currentAngle =
-        Math.atan2(
-            gravity.y,
-            Math.abs(gravity.z)
-        ) * 180 / Math.PI;
+    const raw = [
 
-    currentSpeed = Math.abs(rotation.beta);
+        rotation.alpha,
 
-    if(!enabled) {
+        rotation.beta,
+
+        rotation.gamma
+    ];
+
+    // Smooth small sensor fluctuations.
+
+    for (let i = 0; i < 3; i++) {
+
+        filteredRotation[i] =
+
+            filteredRotation[i] * 0.60 +
+
+            raw[i] * 0.40;
+    }
+
+    const speed =
+        vectorLength(filteredRotation);
+
+    currentSpeed = speed;
+
+    let deltaTime = lastMotionTime > 0
+
+        ? (now - lastMotionTime) / 1000
+
+        : 0;
+
+    lastMotionTime = now;
+
+    deltaTime = Math.min(
+        0.05,
+        Math.max(0, deltaTime)
+    );
+
+    if (!enabled) {
 
         enabled = true;
 
@@ -565,7 +712,10 @@ function readMotion(event) {
 
         el("calibrate").disabled = false;
 
-        if(referenceSpeed > 0 && referenceAngle > 0) {
+        if (
+            referenceSpeed > 0 &&
+            referenceAngle > 0
+        ) {
 
             el("swing").disabled = false;
 
@@ -573,103 +723,338 @@ function readMotion(event) {
                 "Recalibrate";
 
             el("message").textContent =
-                "Calibration loaded. Ready.";
+                "Ready to play";
 
         } else {
 
+            el("calibrate").textContent =
+                "START CALIBRATION";
+
             el("message").textContent =
-                "Complete five calibration movements.";
+                "Three comfortable practice movements";
         }
     }
 
-    el("angle").textContent =
-        Math.round(
-            active
-            ? Math.abs(currentAngle - baseline)
-            : currentAngle
-        ) + "°";
-
     el("speed").textContent =
-        Math.round(currentSpeed) + "°/s";
+        Math.round(speed) + "°/s";
 
-    if(!active || phase === "preparing") return;
+    el("angle").textContent =
+        Math.round(Math.abs(swingArc)) + "°";
 
-    const angle =
-        Math.abs(currentAngle - baseline);
+    if (!active) return;
 
-    if(angle > 45) {
+    // Reject excessively fast movements.
+
+    if (
+        vectorLength(raw) >
+        swingSettings.maximumRotationSpeed
+    ) {
 
         cancelMovement();
 
+        automaticCalibration = false;
+
         el("message").textContent =
-            "Please use a smaller movement.";
+            "Too fast. Use a slower rehearsal swing.";
 
         return;
     }
 
-    const now = performance.now();
+    // =================================
+    // ADDRESS POSITION
+    // =================================
 
-    if(phase === "address" && angle > 3) {
+    if (phase === "preparing") {
 
-        phase = "backswing";
+        if (speed > swingSettings.stillSpeed) {
 
-        movementStart = now;
+            stillStart = now;
 
-        el("message").textContent =
-            "Gentle backswing";
+            el("message").textContent =
+                "Hold still at address";
+
+            return;
+        }
+
+        if (
+            now - stillStart >=
+            swingSettings.addressTime
+        ) {
+
+            phase = "address";
+
+            el("message").textContent =
+                "🟢 READY — Begin your swing";
+        }
+
+        return;
     }
 
-    if(phase === "backswing") {
+    // =================================
+    // BACKSWING DETECTION
+    // =================================
+
+    if (phase === "address") {
+
+        if (speed > swingSettings.startSpeed) {
+
+            movementFrames++;
+
+            movementSamples.push(
+                [...filteredRotation]
+            );
+
+        } else {
+
+            movementFrames = 0;
+
+            movementSamples = [];
+        }
+
+        if (movementFrames >= 3) {
+
+            const average = [0, 0, 0];
+
+            for (const sample of movementSamples) {
+
+                for (let i = 0; i < 3; i++) {
+
+                    average[i] += sample[i];
+                }
+            }
+
+            swingAxis =
+                normaliseVector(average);
+
+            if (vectorLength(swingAxis) < 0.5) {
+
+                movementFrames = 0;
+
+                movementSamples = [];
+
+                return;
+            }
+
+            phase = "backswing";
+
+            movementStart = now;
+
+            swingArc = 0;
+
+            maximumAngle = 0;
+
+            peakSpeed = 0;
+
+            reverseFrames = 0;
+
+            el("message").textContent =
+                "BACKSWING";
+        }
+
+        return;
+    }
+
+    // Measure rotation along the
+    // player's estimated swing axis.
+
+    if (!swingAxis) return;
+
+    const directionalSpeed =
+        dotProduct(
+            filteredRotation,
+            swingAxis
+        );
+
+    swingArc +=
+        directionalSpeed * deltaTime;
+
+    if (
+        Math.abs(swingArc) >
+        swingSettings.maximumArc
+    ) {
+
+        cancelMovement();
+
+        automaticCalibration = false;
+
+        el("message").textContent =
+            "Use a smaller controlled arc";
+
+        return;
+    }
+
+    // =================================
+    // BACKSWING MEASUREMENT
+    // =================================
+
+    if (phase === "backswing") {
 
         maximumAngle = Math.max(
             maximumAngle,
-            angle
+            swingArc
         );
 
-        if(maximumAngle >= 8 &&
-           angle < maximumAngle - 2) {
+        const targetAngle =
+            referenceAngle > 0
+            ? referenceAngle
+            : 75;
+
+        const loading = Math.min(
+
+            100,
+
+            Math.round(
+                maximumAngle /
+                targetAngle * 100
+            )
+        );
+
+        el("power").textContent =
+            loading + "%";
+
+        if (
+            now - movementStart >
+            swingSettings.maximumBackTime
+        ) {
+
+            cancelMovement();
+
+            el("message").textContent =
+                "Reset and try again";
+
+            return;
+        }
+
+        // Detect a change in direction.
+
+        if (directionalSpeed < -10) {
+
+            reverseFrames++;
+
+        } else {
+
+            reverseFrames = 0;
+        }
+
+        if (
+            reverseFrames >= 2 &&
+            maximumAngle >=
+                swingSettings.minimumArc
+        ) {
+
+            const backTime =
+                now - movementStart;
+
+            if (
+                backTime <
+                swingSettings.minimumBackTime
+            ) {
+
+                cancelMovement();
+
+                el("message").textContent =
+                    "Slow down your backswing";
+
+                return;
+            }
 
             phase = "downswing";
 
             downswingStart = now;
 
-            peakSpeed = currentSpeed;
+            peakSpeed = Math.abs(
+                directionalSpeed
+            );
 
             el("message").textContent =
-                "Return to address";
+                "DOWNSWING";
         }
-    }
-
-    if(phase === "downswing") {
-
-        peakSpeed = Math.max(
-            peakSpeed,
-            currentSpeed
-        );
-
-        if(angle < 3) {
-
-            completeMovement(now);
-        }
-    }
-}
-
-function startMovement(isCalibration) {
-
-    if(!enabled || active) return;
-
-    if(performance.now() - lastSensorTime > 1000) {
-
-        el("message").textContent =
-            "Motion readings unavailable.";
 
         return;
     }
 
-    if(!isCalibration && referenceSpeed <= 0) {
+    // =================================
+    // DOWNSWING MEASUREMENT
+    // =================================
+
+    if (phase === "downswing") {
+
+        const forwardSpeed =
+            Math.max(
+                0,
+                -directionalSpeed
+            );
+
+        peakSpeed = Math.max(
+            peakSpeed,
+            forwardSpeed
+        );
+
+        const elapsed =
+            now - downswingStart;
+
+        if (
+            elapsed >
+            swingSettings.maximumDownTime
+        ) {
+
+            cancelMovement();
+
+            el("message").textContent =
+                "Swing incomplete. Try again.";
+
+            return;
+        }
+
+        // Estimated impact occurs as the
+        // device approaches its starting arc.
+
+        const impactThreshold =
+            Math.max(
+                4,
+                maximumAngle * 0.12
+            );
+
+        if (
+            swingArc <= impactThreshold &&
+            elapsed >=
+                swingSettings.minimumDownTime &&
+            forwardSpeed > 5
+        ) {
+
+            phase = "impact";
+
+            finishFullSwing(now);
+        }
+    }
+}
+
+// =====================================
+// PREPARE A NEW MOVEMENT
+// =====================================
+
+function startMovement(isCalibration) {
+
+    if (!enabled || active) return;
+
+    if (
+        performance.now() -
+        lastSensorTime > 1000
+    ) {
 
         el("message").textContent =
-            "Please calibrate first.";
+            "Motion sensors unavailable";
+
+        return;
+    }
+
+    if (
+        !isCalibration &&
+        referenceSpeed <= 0
+    ) {
+
+        el("message").textContent =
+            "Please calibrate first";
 
         return;
     }
@@ -678,36 +1063,235 @@ function startMovement(isCalibration) {
 
     calibrating = isCalibration;
 
+    automaticCalibration = isCalibration;
+
+    phase = "preparing";
+
+    swingAxis = null;
+
+    swingArc = 0;
+
     maximumAngle = 0;
 
     peakSpeed = 0;
 
-    phase = "preparing";
+    movementFrames = 0;
+
+    reverseFrames = 0;
+
+    movementSamples = [];
+
+    stillStart = performance.now();
 
     el("power").textContent = "0%";
 
+    el("tempo").textContent = "—";
+
     el("message").textContent =
-        "Hold still with the screen facing up";
+        "Hold still at address";
 
-    preparationTimer = setTimeout(() => {
-
-        baseline = currentAngle;
-
-        phase = "address";
-
-        el("message").textContent =
-            "Ready! Gently tilt and return.";
-
-    }, 1500);
+    clearTimeout(timeoutID);
 
     timeoutID = setTimeout(() => {
 
+        if (!active) return;
+
         cancelMovement();
 
-        el("message").textContent =
-            "Timed out. Try again.";
+        automaticCalibration = false;
 
-    }, 15000);
+        el("message").textContent =
+            "Timed out. No shot taken.";
+
+    }, swingSettings.timeout);
+}
+
+// =====================================
+// COMPLETE SWING
+// =====================================
+
+function finishFullSwing(now) {
+
+    clearTimeout(timeoutID);
+
+    active = false;
+
+    phase = "completed";
+
+    const backTime =
+        movementStart > 0
+        ? downswingStart - movementStart
+        : 0;
+
+    const downTime =
+        now - downswingStart;
+
+    if (
+        backTime <= 0 ||
+        downTime <= 0 ||
+        peakSpeed < 10
+    ) {
+
+        el("message").textContent =
+            "Movement incomplete";
+
+        return;
+    }
+
+    const tempo =
+        backTime / downTime;
+
+    el("tempo").textContent =
+        tempo.toFixed(1) + ":1";
+
+    el("angle").textContent =
+        Math.round(maximumAngle) + "°";
+
+    // =================================
+    // THREE-MOVEMENT CALIBRATION
+    // =================================
+
+    if (calibrating) {
+
+        calibration.push({
+
+            speed: peakSpeed,
+
+            angle: maximumAngle,
+
+            tempo: tempo
+        });
+
+        el("calibrate").textContent =
+            "Calibration " +
+            calibration.length +
+            " / 3";
+
+        if (calibration.length >= 3) {
+
+            referenceSpeed = median(
+                calibration.map(
+                    value => value.speed
+                )
+            );
+
+            referenceAngle = median(
+                calibration.map(
+                    value => value.angle
+                )
+            );
+
+            localStorage.setItem(
+                "golfSpeed",
+                referenceSpeed
+            );
+
+            localStorage.setItem(
+                "golfAngle",
+                referenceAngle
+            );
+
+            calibration = [];
+
+            calibrating = false;
+
+            automaticCalibration = false;
+
+            el("swing").disabled = false;
+
+            el("power").textContent = "100%";
+
+            el("calibrate").textContent =
+                "Recalibrate";
+
+            el("message").textContent =
+                "✓ Calibration complete!";
+
+            return;
+        }
+
+        el("message").textContent =
+            "Recorded! Return to address.";
+
+        preparationTimer = setTimeout(() => {
+
+            if (
+                automaticCalibration &&
+                !document.hidden &&
+                !active
+            ) {
+
+                startMovement(true);
+            }
+
+        }, 3000);
+
+        return;
+    }
+
+    // =================================
+    // POWER CALCULATION
+    // =================================
+
+    const speedRatio =
+        peakSpeed /
+        Math.max(referenceSpeed, 1);
+
+    const arcRatio =
+        maximumAngle /
+        Math.max(referenceAngle, 1);
+
+    const speedContribution =
+        Math.sqrt(speedRatio) * 0.65;
+
+    const lengthContribution =
+        arcRatio * 0.35;
+
+    let power = Math.round(
+
+        (speedContribution +
+        lengthContribution) * 100
+    );
+
+    power = Math.max(
+        5,
+        Math.min(105, power)
+    );
+
+    el("power").textContent =
+        power + "%";
+
+    el("message").textContent =
+        "✓ Swing detected";
+
+    // =================================
+    // TRANSMIT TO IPAD
+    // =================================
+
+    const swingData = {
+
+        club: clubIndex,
+
+        power: power,
+
+        tempo: tempo,
+
+        aim: aim,
+
+        peakSpeed: peakSpeed,
+
+        backswingAngle: maximumAngle
+    };
+
+    if (window.sendGolfShot) {
+
+        window.sendGolfShot(swingData);
+
+    } else {
+
+        el("message").textContent =
+            "Swing detected • Offline";
+    }
 }
 
 function median(numbers) {
