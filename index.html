@@ -743,283 +743,115 @@ function readMotion(event) {
 
     if (!active) return;
 
-    // Reject excessively fast movements.
+        // WILLOWBROOK FAST SWING ENGINE V3
 
-    if (
-        vectorLength(raw) >
-        swingSettings.maximumRotationSpeed
-    ) {
+    const rate = vectorLength(raw);
 
-        cancelMovement();
+    if (!Number.isFinite(rate) ||
+        deltaTime <= 0) return;
 
-        automaticCalibration = false;
-
-        el("message").textContent =
-            "Too fast. Use a slower rehearsal swing.";
-
-        return;
-    }
-
-    // =================================
-    // ADDRESS POSITION
-    // =================================
+    // Establish address position
 
     if (phase === "preparing") {
 
-        if (speed > swingSettings.stillSpeed) {
+        if (rate > 8) {
 
             stillStart = now;
-
-            el("message").textContent =
-                "Hold still at address";
-
-            return;
         }
 
-        if (
-            now - stillStart >=
-            swingSettings.addressTime
-        ) {
+        if (now - stillStart >= 900) {
 
             phase = "address";
 
             el("message").textContent =
-                "🟢 READY — Begin your swing";
+                "🟢 READY";
         }
 
         return;
     }
 
-    // =================================
-    // BACKSWING DETECTION
-    // =================================
+    // Detect initial movement
 
     if (phase === "address") {
 
-        if (speed > swingSettings.startSpeed) {
+        if (rate < 15) return;
 
-            movementFrames++;
+        swingAxis = normaliseVector(raw);
 
-            movementSamples.push(
-                [...filteredRotation]
-            );
+        movementStart =
+            now - deltaTime * 1000;
 
-        } else {
-
-            movementFrames = 0;
-
-            movementSamples = [];
-        }
-
-        if (movementFrames >= 3) {
-
-            const average = [0, 0, 0];
-
-            for (const sample of movementSamples) {
-
-                for (let i = 0; i < 3; i++) {
-
-                    average[i] += sample[i];
-                }
-            }
-
-            swingAxis =
-                normaliseVector(average);
-
-            if (vectorLength(swingAxis) < 0.5) {
-
-                movementFrames = 0;
-
-                movementSamples = [];
-
-                return;
-            }
-
-            phase = "backswing";
-
-            movementStart = now;
-
-            swingArc = 0;
-
-            maximumAngle = 0;
-
-            peakSpeed = 0;
-
-            reverseFrames = 0;
-
-            el("message").textContent =
-                "BACKSWING";
-        }
-
-        return;
-    }
-
-    // Measure rotation along the
-    // player's estimated swing axis.
-
-    if (!swingAxis) return;
-
-    const directionalSpeed =
-        dotProduct(
-            filteredRotation,
-            swingAxis
-        );
-
-    swingArc +=
-        directionalSpeed * deltaTime;
-
-    if (
-        Math.abs(swingArc) >
-        swingSettings.maximumArc
-    ) {
-
-        cancelMovement();
-
-        automaticCalibration = false;
+        phase = "backswing";
 
         el("message").textContent =
-            "Use a smaller controlled arc";
-
-        return;
+            "Backswing";
     }
 
-    // =================================
-    // BACKSWING MEASUREMENT
-    // =================================
+    // Read raw rotational speed
+
+    const v = dotProduct(
+        raw,
+        swingAxis
+    );
+
+    swingArc += v * deltaTime;
+
+    // Measure backswing
 
     if (phase === "backswing") {
+
+        if (v > 0) movementFrames++;
 
         maximumAngle = Math.max(
             maximumAngle,
             swingArc
         );
 
-        const targetAngle =
-            referenceAngle > 0
-            ? referenceAngle
-            : 75;
+        if (v >= -10) return;
 
-        const loading = Math.min(
-
-            100,
-
-            Math.round(
-                maximumAngle /
-                targetAngle * 100
-            )
-        );
-
-        el("power").textContent =
-            loading + "%";
+        // Reject accidental small movements
 
         if (
-            now - movementStart >
-            swingSettings.maximumBackTime
+            maximumAngle < 12 ||
+            movementFrames < 2
         ) {
 
-            cancelMovement();
+            swingArc = 0;
+
+            maximumAngle = 0;
+
+            movementFrames = 0;
+
+            phase = "address";
 
             el("message").textContent =
-                "Reset and try again";
+                "🟢 READY";
 
             return;
         }
 
-        // Detect a change in direction.
+        // Detect transition immediately
 
-        if (directionalSpeed < -10) {
+        phase = "downswing";
 
-            reverseFrames++;
+        downswingStart =
+            now - deltaTime * 1000;
 
-        } else {
-
-            reverseFrames = 0;
-        }
-
-        if (
-            reverseFrames >= 2 &&
-            maximumAngle >=
-                swingSettings.minimumArc
-        ) {
-
-            const backTime =
-                now - movementStart;
-
-            if (
-                backTime <
-                swingSettings.minimumBackTime
-            ) {
-
-                cancelMovement();
-
-                el("message").textContent =
-                    "Slow down your backswing";
-
-                return;
-            }
-
-            phase = "downswing";
-
-            downswingStart = now;
-
-            peakSpeed = Math.abs(
-                directionalSpeed
-            );
-
-            el("message").textContent =
-                "DOWNSWING";
-        }
-
-        return;
+        peakSpeed = 0;
     }
 
-    // =================================
-    // DOWNSWING MEASUREMENT
-    // =================================
+    // Detect downswing and impact
 
     if (phase === "downswing") {
 
-        const forwardSpeed =
-            Math.max(
-                0,
-                -directionalSpeed
-            );
-
         peakSpeed = Math.max(
             peakSpeed,
-            forwardSpeed
+            -v
         );
 
-        const elapsed =
-            now - downswingStart;
-
         if (
-            elapsed >
-            swingSettings.maximumDownTime
-        ) {
-
-            cancelMovement();
-
-            el("message").textContent =
-                "Swing incomplete. Try again.";
-
-            return;
-        }
-
-        // Estimated impact occurs as the
-        // device approaches its starting arc.
-
-        const impactThreshold =
-            Math.max(
-                4,
-                maximumAngle * 0.12
-            );
-
-        if (
-            swingArc <= impactThreshold &&
-            elapsed >=
-                swingSettings.minimumDownTime &&
-            forwardSpeed > 5
+            v < 0 &&
+            swingArc <= maximumAngle * 0.18
         ) {
 
             phase = "impact";
@@ -1028,11 +860,6 @@ function readMotion(event) {
         }
     }
 }
-
-// =====================================
-// PREPARE A NEW MOVEMENT
-// =====================================
-
 function startMovement(isCalibration) {
 
     if (!enabled || active) return;
