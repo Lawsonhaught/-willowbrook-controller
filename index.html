@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<title>Willowbrook Controller</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    margin: 0;
+    background: linear-gradient(
+        160deg,
+        #153b2b,
+        #071b14
+    );
+    color: white;
+    font-family: -apple-system, sans-serif;
+    min-height: 100dvh;
+    padding: 20px;
+    text-align: center;
+}
+
+.container {
+    max-width: 450px;
+    margin: auto;
+}
+
+h1 {
+    font-family: Georgia, serif;
+    font-size: 27px;
+    letter-spacing: 3px;
+    margin-bottom: 5px;
+}
+
+.subtitle {
+    color: #bfd99b;
+    letter-spacing: 5px;
+    font-size: 11px;
+}
+
+.status {
+    background: #ffffff12;
+    border: 1px solid #ffffff20;
+    border-radius: 20px;
+    padding: 12px;
+    margin-top: 22px;
+    font-size: 13px;
+}
+
+.card {
+    background: #ffffff0d;
+    border: 1px solid #ffffff18;
+    border-radius: 24px;
+    padding: 20px;
+    margin-top: 18px;
+}
+
+.label {
+    color: #a9bdb1;
+    font-size: 11px;
+    letter-spacing: 2px;
+}
+
+.club {
+    font-size: 34px;
+    font-weight: bold;
+}
+
+.distance {
+    color: #ccf39a;
+    margin-top: 8px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+button {
+    border: none;
+    border-radius: 16px;
+    padding: 17px;
+    font-size: 16px;
+    font-weight: 600;
+    color: white;
+    background: #ffffff15;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+button:active {
+    transform: scale(0.96);
+}
+
+button:disabled {
+    opacity: 0.4;
+}
+
+.arrow {
+    width: 55px;
+    height: 55px;
+    font-size: 25px;
+}
+
+.primary {
+    width: 100%;
+    background: #c5ef91;
+    color: #122b1b;
+    margin-top: 15px;
+    font-size: 18px;
+    padding: 22px;
+}
+
+.secondary {
+    width: 100%;
+    margin-top: 12px;
+}
+
+.gauge {
+    width: 160px;
+    height: 160px;
+    border: 8px solid #ffffff18;
+    border-radius: 50%;
+    margin: 20px auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+#power {
+    font-size: 40px;
+    font-weight: bold;
+    color: #c5ef91;
+}
+
+#message {
+    font-size: 15px;
+    color: #d3e8d6;
+    min-height: 45px;
+}
+
+.stat {
+    flex: 1;
+}
+
+.value {
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+.help {
+    font-size: 12px;
+    color: #a9bdb1;
+    line-height: 1.6;
+    margin-top: 20px;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>WILLOWBROOK</h1>
+
+<div class="subtitle">
+GOLF CONTROLLER
+</div>
+
+<div class="status" id="connection">
+🟡 Offline • Sensor Test Mode
+</div>
+
+<div class="card">
+
+<div class="label">
+SELECT CLUB
+</div>
+
+<br>
+
+<div class="row">
+
+<button class="arrow"
+onclick="changeClub(-1)">
+‹
+</button>
+
+<div>
+
+<div class="club" id="club">
+Driver
+</div>
+
+<div class="distance" id="distance">
+240 yd carry
+</div>
+
+</div>
+
+<button class="arrow"
+onclick="changeClub(1)">
+›
+</button>
+
+</div>
+
+</div>
+
+<div class="card">
+
+<div class="label">
+SWING MONITOR
+</div>
+
+<div class="gauge">
+
+<div id="power">
+0%
+</div>
+
+<div class="label">
+POWER
+</div>
+
+</div>
+
+<div id="message">
+Enable motion sensors to begin
+</div>
+
+<div class="row">
+
+<div class="stat">
+
+<div class="label">
+TILT
+</div>
+
+<div class="value" id="angle">
+0°
+</div>
+
+</div>
+
+<div class="stat">
+
+<div class="label">
+SPEED
+</div>
+
+<div class="value" id="speed">
+0°/s
+</div>
+
+</div>
+
+<div class="stat">
+
+<div class="label">
+TEMPO
+</div>
+
+<div class="value" id="tempo">
+—
+</div>
+
+</div>
+
+</div>
+
+<button class="primary"
+id="enable"
+onclick="enableMotion()">
+ENABLE MOTION
+</button>
+
+<button class="secondary"
+id="calibrate"
+onclick="startMovement(true)"
+disabled>
+Calibrate 0 / 5
+</button>
+
+<button class="primary"
+id="swing"
+onclick="startMovement(false)"
+disabled>
+ADDRESS BALL
+</button>
+
+<button class="secondary"
+onclick="cancelMovement()">
+Cancel
+</button>
+
+</div>
+
+<div class="card">
+
+<div class="label">
+AIM
+</div>
+
+<br>
+
+<div class="row">
+
+<button onclick="adjustAim(-1)">
+◀ Left
+</button>
+
+<div class="value" id="aim">
+0°
+</div>
+
+<button onclick="adjustAim(1)">
+Right ▶
+</button>
+
+</div>
+
+<button class="secondary"
+onclick="resetAim()">
+Reset Aim
+</button>
+
+</div>
+
+<p class="help">
+Hold your phone securely with both hands.
+Keep your elbows tucked and use a gentle
+15–25° wrist tilt. Return to your starting
+position. Never perform a full-speed golf
+swing while holding your phone.
+</p>
+
+<p class="help">
+WILLOWBROOK GOLF • VERSION 1.0
+</p>
+
+</div>
+
+<script>
+
+const clubs = [
+
+    {name:"Driver", carry:240},
+    {name:"3 Wood", carry:220},
+    {name:"5 Wood", carry:205},
+    {name:"4 Hybrid", carry:190},
+    {name:"5 Iron", carry:180},
+    {name:"6 Iron", carry:170},
+    {name:"7 Iron", carry:160},
+    {name:"8 Iron", carry:150},
+    {name:"9 Iron", carry:140},
+    {name:"PW", carry:125},
+    {name:"50°", carry:110},
+    {name:"54°", carry:95},
+    {name:"58°", carry:80},
+    {name:"Putter", carry:0}
+
+];
+
+let clubIndex = 0;
+
+let aim = 0;
+
+let enabled = false;
+
+let active = false;
+
+let calibrating = false;
+
+let phase = "idle";
+
+let baseline = 0;
+
+let maximumAngle = 0;
+
+let peakSpeed = 0;
+
+let currentAngle = 0;
+
+let currentSpeed = 0;
+
+let movementStart = 0;
+
+let downswingStart = 0;
+
+let timeoutID;
+
+let preparationTimer;
+
+let lastSensorTime = 0;
+
+let calibration = [];
+
+let referenceSpeed = Number(
+    localStorage.getItem("golfSpeed")
+) || 0;
+
+let referenceAngle = Number(
+    localStorage.getItem("golfAngle")
+) || 0;
+
+const el = id => document.getElementById(id);
+
+function changeClub(direction) {
+
+    if(active) return;
+
+    clubIndex = Math.max(
+        0,
+        Math.min(
+            clubs.length - 1,
+            clubIndex + direction
+        )
+    );
+
+    const club = clubs[clubIndex];
+
+    el("club").textContent = club.name;
+
+    el("distance").textContent =
+        club.carry === 0
+        ? "Putting"
+        : club.carry + " yd carry";
+}
+
+function adjustAim(amount) {
+
+    if(active) return;
+
+    aim = Math.max(
+        -90,
+        Math.min(90, aim + amount)
+    );
+
+    el("aim").textContent =
+        (aim > 0 ? "+" : "") + aim + "°";
+}
+
+function resetAim() {
+
+    if(active) return;
+
+    aim = 0;
+
+    el("aim").textContent = "0°";
+}
+
+async function enableMotion() {
+
+    try {
+
+        if(!window.isSecureContext) {
+
+            el("message").textContent =
+                "Open the HTTPS version of this page.";
+
+            return;
+        }
+
+        if(typeof DeviceMotionEvent === "undefined") {
+
+            el("message").textContent =
+                "Motion sensors unavailable.";
+
+            return;
+        }
+
+        if(typeof DeviceMotionEvent.requestPermission
+            === "function") {
+
+            const permission =
+                await DeviceMotionEvent.requestPermission();
+
+            if(permission !== "granted") {
+
+                el("message").textContent =
+                    "Motion permission denied.";
+
+                return;
+            }
+        }
+
+        window.removeEventListener(
+            "devicemotion",
+            readMotion
+        );
+
+        window.addEventListener(
+            "devicemotion",
+            readMotion
+        );
+
+        el("message").textContent =
+            "Waiting for sensor readings...";
+
+        setTimeout(() => {
+
+            if(!enabled) {
+
+                el("message").textContent =
+                    "No motion data. Check Safari permissions.";
+            }
+
+        }, 3000);
+
+    } catch(error) {
+
+        el("message").textContent =
+            "Unable to enable sensors: " + error.message;
+    }
+}
+
+function readMotion(event) {
+
+    const gravity =
+        event.accelerationIncludingGravity;
+
+    const rotation =
+        event.rotationRate;
+
+    if(!gravity || !rotation) return;
+
+    if(gravity.y == null ||
+       gravity.z == null ||
+       rotation.beta == null) return;
+
+    lastSensorTime = performance.now();
+
+    currentAngle =
+        Math.atan2(
+            gravity.y,
+            Math.abs(gravity.z)
+        ) * 180 / Math.PI;
+
+    currentSpeed = Math.abs(rotation.beta);
+
+    if(!enabled) {
+
+        enabled = true;
+
+        el("enable").textContent =
+            "✓ MOTION ENABLED";
+
+        el("enable").disabled = true;
+
+        el("calibrate").disabled = false;
+
+        if(referenceSpeed > 0 && referenceAngle > 0) {
+
+            el("swing").disabled = false;
+
+            el("calibrate").textContent =
+                "Recalibrate";
+
+            el("message").textContent =
+                "Calibration loaded. Ready.";
+
+        } else {
+
+            el("message").textContent =
+                "Complete five calibration movements.";
+        }
+    }
+
+    el("angle").textContent =
+        Math.round(
+            active
+            ? Math.abs(currentAngle - baseline)
+            : currentAngle
+        ) + "°";
+
+    el("speed").textContent =
+        Math.round(currentSpeed) + "°/s";
+
+    if(!active || phase === "preparing") return;
+
+    const angle =
+        Math.abs(currentAngle - baseline);
+
+    if(angle > 45) {
+
+        cancelMovement();
+
+        el("message").textContent =
+            "Please use a smaller movement.";
+
+        return;
+    }
+
+    const now = performance.now();
+
+    if(phase === "address" && angle > 3) {
+
+        phase = "backswing";
+
+        movementStart = now;
+
+        el("message").textContent =
+            "Gentle backswing";
+    }
+
+    if(phase === "backswing") {
+
+        maximumAngle = Math.max(
+            maximumAngle,
+            angle
+        );
+
+        if(maximumAngle >= 8 &&
+           angle < maximumAngle - 2) {
+
+            phase = "downswing";
+
+            downswingStart = now;
+
+            peakSpeed = currentSpeed;
+
+            el("message").textContent =
+                "Return to address";
+        }
+    }
+
+    if(phase === "downswing") {
+
+        peakSpeed = Math.max(
+            peakSpeed,
+            currentSpeed
+        );
+
+        if(angle < 3) {
+
+            completeMovement(now);
+        }
+    }
+}
+
+function startMovement(isCalibration) {
+
+    if(!enabled || active) return;
+
+    if(performance.now() - lastSensorTime > 1000) {
+
+        el("message").textContent =
+            "Motion readings unavailable.";
+
+        return;
+    }
+
+    if(!isCalibration && referenceSpeed <= 0) {
+
+        el("message").textContent =
+            "Please calibrate first.";
+
+        return;
+    }
+
+    active = true;
+
+    calibrating = isCalibration;
+
+    maximumAngle = 0;
+
+    peakSpeed = 0;
+
+    phase = "preparing";
+
+    el("power").textContent = "0%";
+
+    el("message").textContent =
+        "Hold still with the screen facing up";
+
+    preparationTimer = setTimeout(() => {
+
+        baseline = currentAngle;
+
+        phase = "address";
+
+        el("message").textContent =
+            "Ready! Gently tilt and return.";
+
+    }, 1500);
+
+    timeoutID = setTimeout(() => {
+
+        cancelMovement();
+
+        el("message").textContent =
+            "Timed out. Try again.";
+
+    }, 15000);
+}
+
+function median(numbers) {
+
+    const sorted =
+        [...numbers].sort((a,b) => a-b);
+
+    return sorted[
+        Math.floor(sorted.length / 2)
+    ];
+}
+
+function completeMovement(now) {
+
+    clearTimeout(timeoutID);
+
+    active = false;
+
+    phase = "idle";
+
+    const backTime =
+        downswingStart - movementStart;
+
+    const downTime =
+        now - downswingStart;
+
+    if(backTime < 80 ||
+       downTime < 40 ||
+       peakSpeed < 5) {
+
+        el("message").textContent =
+            "Try a slower, controlled movement.";
+
+        return;
+    }
+
+    const tempo = backTime / downTime;
+
+    el("tempo").textContent =
+        tempo.toFixed(1) + ":1";
+
+    if(calibrating) {
+
+        calibration.push({
+
+            speed: peakSpeed,
+
+            angle: maximumAngle
+        });
+
+        el("calibrate").textContent =
+            "Calibrate " + calibration.length + " / 5";
+
+        el("message").textContent =
+            "Movement recorded!";
+
+        if(calibration.length >= 5) {
+
+            referenceSpeed = median(
+                calibration.map(item => item.speed)
+            );
+
+            referenceAngle = median(
+                calibration.map(item => item.angle)
+            );
+
+            localStorage.setItem(
+                "golfSpeed",
+                referenceSpeed
+            );
+
+            localStorage.setItem(
+                "golfAngle",
+                referenceAngle
+            );
+
+            el("message").textContent =
+                "Calibration complete!";
+
+            el("calibrate").textContent =
+                "Recalibrate";
+
+            el("swing").disabled = false;
+
+            calibration = [];
+        }
+
+        return;
+    }
+
+    const speedRatio =
+        peakSpeed / referenceSpeed;
+
+    const angleRatio =
+        maximumAngle / referenceAngle;
+
+    const estimatedPower =
+        Math.sqrt(speedRatio) * 0.7
+        + angleRatio * 0.3;
+
+    const power = Math.max(
+        25,
+        Math.min(
+            105,
+            Math.round(estimatedPower * 100)
+        )
+    );
+
+    el("power").textContent = power + "%";
+
+    el("message").textContent =
+        "Swing recorded • " + clubs[clubIndex].name;
+
+    const swingData = {
+
+        club: clubIndex,
+
+        power: power,
+
+        tempo: tempo,
+
+        aim: aim,
+
+        peakSpeed: peakSpeed,
+
+        backswingAngle: maximumAngle
+    };
+
+    console.log("Swing result", swingData);
+
+    // Wireless game connection will be added here.
+}
+
+function cancelMovement() {
+
+    clearTimeout(timeoutID);
+
+    clearTimeout(preparationTimer);
+
+    active = false;
+
+    calibrating = false;
+
+    phase = "idle";
+
+    el("message").textContent =
+        "Movement cancelled";
+}
+
+document.addEventListener(
+    "visibilitychange",
+    () => {
+
+        if(document.hidden && active) {
+
+            cancelMovement();
+        }
+    }
+);
+
+</script>
+
+</body>
+</html>
