@@ -838,19 +838,24 @@ function completeMovement(now) {
 
     console.log("Swing result", swingData);
 
-    // Wireless game connection will be added here.
+    if (window.sendGolfShot) {
+
+        window.sendGolfShot(swingData);
+
+    } else {
+
+        el("message").textContent =
+            "Connect to your iPad first";
+    }
 }
 
 function cancelMovement() {
 
     clearTimeout(timeoutID);
-
     clearTimeout(preparationTimer);
 
     active = false;
-
     calibrating = false;
-
     phase = "idle";
 
     el("message").textContent =
@@ -861,12 +866,226 @@ document.addEventListener(
     "visibilitychange",
     () => {
 
-        if(document.hidden && active) {
-
+        if (document.hidden && active) {
             cancelMovement();
         }
     }
 );
+
+el("connection").textContent =
+    "🟡 Starting wireless controller...";
+
+</script>
+
+<script type="module">
+
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+
+import { getAuth, signInAnonymously }
+from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+import {
+    getDatabase,
+    ref,
+    set,
+    get,
+    onValue,
+    serverTimestamp
+}
+from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+const firebaseConfig = {
+
+    apiKey:
+    "AIzaSyBxLhd3UVBr-LhXX3f_JqgQPfCd3XWv73U",
+
+    authDomain:
+    "willowbrook-golf.firebaseapp.com",
+
+    databaseURL:
+    "https://willowbrook-golf-default-rtdb.firebaseio.com",
+
+    projectId:
+    "willowbrook-golf",
+
+    storageBucket:
+    "willowbrook-golf.firebasestorage.app",
+
+    messagingSenderId:
+    "474601846118",
+
+    appId:
+    "1:474601846118:web:2cd660c4ed653aa2b044a7"
+};
+
+const app = initializeApp(firebaseConfig);
+
+const auth = getAuth(app);
+
+const database = getDatabase(app);
+
+const params = new URLSearchParams(
+    window.location.hash.substring(1)
+);
+
+const sessionID = params.get("session");
+
+const statusBox =
+    document.getElementById("connection");
+
+const messageBox =
+    document.getElementById("message");
+
+let paired = false;
+let online = false;
+let sending = false;
+
+async function connect() {
+
+    if (!sessionID ||
+        !/^[a-f0-9-]{36}$/i.test(sessionID)) {
+
+        statusBox.textContent =
+            "🟡 Scan your iPad QR code";
+
+        return;
+    }
+
+    try {
+
+        statusBox.textContent =
+            "🟡 Connecting to iPad...";
+
+        const result =
+            await signInAnonymously(auth);
+
+        const uid = result.user.uid;
+
+        const controller = ref(
+            database,
+            "sessions/" + sessionID + "/controller"
+        );
+
+        try {
+
+            await set(controller, uid);
+
+        } catch (error) {
+
+            const existing = await get(controller);
+
+            if (existing.val() !== uid) {
+                throw error;
+            }
+        }
+
+        paired = true;
+
+        statusBox.textContent =
+            "🟢 PAIRED WITH IPAD";
+
+        statusBox.style.color = "#c5ef91";
+
+        messageBox.textContent =
+            "Ready to play!";
+
+        onValue(
+            ref(database, ".info/connected"),
+            snapshot => {
+
+                online = snapshot.val() === true;
+
+                if (!paired) return;
+
+                statusBox.textContent = online
+                    ? "🟢 PAIRED WITH IPAD"
+                    : "🟡 Reconnecting...";
+            }
+        );
+
+        onValue(
+            controller,
+            snapshot => {
+
+                if (snapshot.val() !== uid) {
+
+                    paired = false;
+
+                    statusBox.textContent =
+                        "🔴 Session ended";
+                }
+            },
+            error => {
+
+                paired = false;
+
+                statusBox.textContent =
+                    "🔴 Scan a new QR code";
+            }
+        );
+
+    } catch (error) {
+
+        statusBox.textContent =
+            "🔴 Pairing failed";
+
+        messageBox.textContent =
+            error.code || error.message;
+
+        console.error(error);
+    }
+}
+
+window.sendGolfShot = async function(data) {
+
+    if (!paired || !online) {
+
+        messageBox.textContent =
+            "Connect your iPad first";
+
+        return;
+    }
+
+    if (sending) return;
+
+    sending = true;
+
+    try {
+
+        const shotRef = ref(
+            database,
+            "sessions/" + sessionID + "/shot"
+        );
+
+        await set(shotRef, {
+
+            club: data.club,
+
+            power: Math.min(110, data.power),
+
+            aim: data.aim,
+
+            tempo: Math.min(100, data.tempo),
+
+            timestamp: serverTimestamp()
+        });
+
+        messageBox.textContent =
+            "✓ Swing sent to iPad!";
+
+    } catch (error) {
+
+        messageBox.textContent =
+            "Failed: " + error.message;
+
+    } finally {
+
+        sending = false;
+    }
+};
+
+connect();
 
 </script>
 
